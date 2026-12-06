@@ -1,4 +1,4 @@
-"""Unit tests for is_not_in_future function."""
+"""Unit tests for recent timestamp validation."""
 
 import datetime as dt
 import zoneinfo
@@ -7,7 +7,13 @@ import pytest
 from freezegun import freeze_time
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.import_statistics.helpers import is_not_in_future
+from custom_components.import_statistics.helpers import get_latest_allowed_statistic_timestamp, is_not_in_future
+
+
+@freeze_time("2024-03-17 14:30:00")
+def test_get_latest_allowed_statistic_timestamp_uses_65_minute_cutoff() -> None:
+    """Round the current time minus 65 minutes down to a full UTC hour."""
+    assert get_latest_allowed_statistic_timestamp() == dt.datetime(2024, 3, 17, 13, 0, tzinfo=dt.UTC)
 
 
 @freeze_time("2024-03-17 14:30:00", tz_offset=0)

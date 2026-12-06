@@ -76,7 +76,13 @@ def get_source(statistic_id: str) -> str:
     return source
 
 
-def is_not_in_future(newest_timestamp: dt.datetime) -> bool:  # noqa: ARG001
+def get_latest_allowed_statistic_timestamp() -> dt.datetime:
+    """Return the newest recorder-safe timestamp, rounded down to a full hour."""
+    now = dt.datetime.now(dt.UTC)
+    return (now - dt.timedelta(minutes=65)).replace(minute=0, second=0, microsecond=0)
+
+
+def is_not_in_future(newest_timestamp: dt.datetime) -> bool:
     """
     Check if the newest timestamp is not too recent (in the future from HA perspective).
 
@@ -96,8 +102,16 @@ def is_not_in_future(newest_timestamp: dt.datetime) -> bool:  # noqa: ARG001
         HomeAssistantError: If the timestamp is too recent (in the future).
 
     """
-    # According to https://github.com/klausj1/homeassistant-statistics/issues/203, timestamps in the future are working and necessary.
-    # For now, keep the method, maybe we need it later.
+    max_allowed = get_latest_allowed_statistic_timestamp()
+    newest_utc = newest_timestamp.astimezone(dt.UTC)
+
+    if newest_utc > max_allowed:
+        max_allowed_local = max_allowed.astimezone(newest_timestamp.tzinfo)
+        msg = (
+            f"Timestamp {newest_timestamp} is too recent. "
+            f"The newest allowed timestamp is {max_allowed_local} (current time minus 65 minutes, truncated to full hour)."
+        )
+        handle_error(msg)
 
     return True
 

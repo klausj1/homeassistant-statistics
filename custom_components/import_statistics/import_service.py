@@ -12,7 +12,13 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.recorder import get_instance
 
-from custom_components.import_statistics.const import ATTR_AGGREGATE_TO_HOURS, ATTR_COUNTER_MODE, ATTR_FILENAME, ATTR_IGNORE_UNKNOWN_ENTITIES
+from custom_components.import_statistics.const import (
+    ATTR_AGGREGATE_TO_HOURS,
+    ATTR_ALLOW_FUTURE_TIMESTAMPS,
+    ATTR_COUNTER_MODE,
+    ATTR_FILENAME,
+    ATTR_IGNORE_UNKNOWN_ENTITIES,
+)
 from custom_components.import_statistics.delta_database_access import (
     _get_newest_db_statistic,
     _get_reference_at_or_after_timestamp,
@@ -26,7 +32,6 @@ from custom_components.import_statistics.helpers import (
     get_unit_from_row,
     handle_error,
     handle_errors,
-    is_not_in_future,
 )
 from custom_components.import_statistics.import_service_aggregate_helper import aggregate_to_full_hours
 from custom_components.import_statistics.import_service_delta_helper import handle_dataframe_delta
@@ -36,6 +41,7 @@ from custom_components.import_statistics.import_service_helper import (
     ImportDataType,
     _split_dataframe_by_type,
     collect_dataframe_validation_errors,
+    collect_too_recent_timestamp_errors,
     collect_unit_validation_errors,
     handle_dataframe_no_delta,
     prepare_data_to_import,
@@ -131,6 +137,8 @@ async def _process_delta_references_for_statistic(
 async def prepare_delta_handling(
     hass: HomeAssistant,
     df: Any,
+    *,
+    allow_future_timestamps: bool = False,
 ) -> dict[str, dict]:
     """
     Fetch and validate delta references for delta import.
@@ -145,8 +153,7 @@ async def prepare_delta_handling(
     ----
         hass: Home Assistant instance
         df: DataFrame with delta column
-        timezone_identifier: IANA timezone string
-        datetime_format: Format string for parsing timestamps
+        allow_future_timestamps: Skip the recent-timestamp check when explicitly enabled
 
     Returns:
     -------
@@ -181,13 +188,12 @@ async def prepare_delta_handling(
             errors.append(f"No valid timestamps found for statistic_id {statistic_id} at rows {row_numbers}.")
             continue
 
-        # Validate that newest timestamp is not too recent
-        try:
-            is_not_in_future(newest_dt)
-        except HomeAssistantError as err:
-            row_message = f"Statistic '{statistic_id}' at rows {row_numbers}: "
-            errors.extend(f"{row_message}{message}" for message in _validation_errors_from_exception(err))
-            continue
+        # Validate every timestamp before querying references.
+        if not allow_future_timestamps:
+            timestamp_errors = collect_too_recent_timestamp_errors(group)
+            if timestamp_errors:
+                errors.extend(f"Statistic '{statistic_id}': {message}" for message in timestamp_errors)
+                continue
 
         # Convert to UTC for database query
         oldest_dt_utc = oldest_dt.astimezone(dt.UTC)
@@ -245,6 +251,7 @@ class PreparedImportData:
     counter_mode: str = "strict"
     ignore_unknown_entities: bool = False
     aggregation_warnings: list[str] | None = None
+    allow_future_timestamps: bool = False
 
 
 async def _aggregate_if_requested(hass: HomeAssistant, df: pd.DataFrame, *, aggregate_to_hours: bool) -> tuple[pd.DataFrame, list[str] | None]:
@@ -274,14 +281,20 @@ def _prepare_counter_dataframe(df: pd.DataFrame, counter_type: CounterDataType) 
     return handle_error("Counter representation is ambiguous; select either sum/state or delta data.")
 
 
-async def _process_counter_dataframe(hass: HomeAssistant, df: pd.DataFrame, counter_mode: str) -> dict:
+async def _process_counter_dataframe(
+    hass: HomeAssistant,
+    df: pd.DataFrame,
+    counter_mode: str,
+    *,
+    allow_future_timestamps: bool = False,
+) -> dict:
     """Convert counter data using the representation selected by counter_mode."""
     selected_mode = resolve_counter_mode(df, counter_mode)
     selected_df = _prepare_counter_dataframe(df, selected_mode)
     if selected_mode == CounterDataType.DELTA:
-        references = await prepare_delta_handling(hass, selected_df)
+        references = await prepare_delta_handling(hass, selected_df, allow_future_timestamps=allow_future_timestamps)
         return await hass.async_add_executor_job(lambda: handle_dataframe_delta(selected_df, references))
-    return await hass.async_add_executor_job(lambda: handle_dataframe_no_delta(selected_df))
+    return await hass.async_add_executor_job(lambda: handle_dataframe_no_delta(selected_df, allow_future_timestamps=allow_future_timestamps))
 
 
 def _validation_errors_from_exception(error: HomeAssistantError) -> list[str]:
@@ -378,7 +391,14 @@ def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa:
         sensor_df, counter_df = pd.DataFrame(), df
 
     if not sensor_df.empty:
-        errors.extend(collect_dataframe_validation_errors(sensor_df, ["min", "max", "mean"], include_units=False))
+        errors.extend(
+            collect_dataframe_validation_errors(
+                sensor_df,
+                ["min", "max", "mean"],
+                include_units=False,
+                allow_future_timestamps=data.allow_future_timestamps,
+            )
+        )
 
     if not counter_df.empty:
         for statistic_id in counter_df["statistic_id"].unique():
@@ -392,19 +412,47 @@ def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa:
             if selected_mode == CounterDataType.SUM_STATE:
                 value_columns = [column for column in ("sum", "state") if column in statistic_df.columns]
                 value_df = statistic_df[statistic_df[value_columns].notna().any(axis=1)]
-                errors.extend(collect_dataframe_validation_errors(value_df, value_columns, include_units=False))
+                errors.extend(
+                    collect_dataframe_validation_errors(
+                        value_df,
+                        value_columns,
+                        include_units=False,
+                        allow_future_timestamps=data.allow_future_timestamps,
+                    )
+                )
             elif selected_mode == CounterDataType.DELTA:
                 delta_df = statistic_df[statistic_df["delta"].notna()]
-                errors.extend(collect_dataframe_validation_errors(delta_df, ["delta"], include_units=False))
+                errors.extend(
+                    collect_dataframe_validation_errors(
+                        delta_df,
+                        ["delta"],
+                        include_units=False,
+                        allow_future_timestamps=data.allow_future_timestamps,
+                    )
+                )
             else:
                 if {"sum", "state"} & set(statistic_df.columns):
                     sum_columns = [column for column in ("sum", "state") if column in statistic_df.columns]
                     sum_df = statistic_df[statistic_df[sum_columns].notna().any(axis=1)]
                     if sum_columns:
-                        errors.extend(collect_dataframe_validation_errors(sum_df, sum_columns, include_units=False))
+                        errors.extend(
+                            collect_dataframe_validation_errors(
+                                sum_df,
+                                sum_columns,
+                                include_units=False,
+                                allow_future_timestamps=data.allow_future_timestamps,
+                            )
+                        )
                 if "delta" in statistic_df.columns:
                     delta_df = statistic_df[statistic_df["delta"].notna()]
-                    errors.extend(collect_dataframe_validation_errors(delta_df, ["delta"], include_units=False))
+                    errors.extend(
+                        collect_dataframe_validation_errors(
+                            delta_df,
+                            ["delta"],
+                            include_units=False,
+                            allow_future_timestamps=data.allow_future_timestamps,
+                        )
+                    )
     return errors
 
 
@@ -418,25 +466,39 @@ async def _build_import_statistics(hass: HomeAssistant, data: PreparedImportData
         if not sensor_df.empty:
             _LOGGER.info("Processing sensor data (no delta conversion needed)")
             try:
-                stats.update(await hass.async_add_executor_job(lambda: handle_dataframe_no_delta(sensor_df)))
+                stats.update(
+                    await hass.async_add_executor_job(lambda: handle_dataframe_no_delta(sensor_df, allow_future_timestamps=data.allow_future_timestamps))
+                )
             except HomeAssistantError as err:
                 errors.extend(_validation_errors_from_exception(err))
         if not counter_df.empty:
             _LOGGER.info("Processing counter data (delta conversion may be needed)")
             try:
-                stats.update(await _process_counter_dataframe(hass, counter_df, data.counter_mode))
+                stats.update(
+                    await _process_counter_dataframe(
+                        hass,
+                        counter_df,
+                        data.counter_mode,
+                        allow_future_timestamps=data.allow_future_timestamps,
+                    )
+                )
             except HomeAssistantError as err:
                 errors.extend(_validation_errors_from_exception(err))
     elif data.classification.import_type == ImportDataType.COUNTER:
         _LOGGER.info("Counter mode detected, processing with counter handling (delta conversion may be needed)")
         try:
-            stats = await _process_counter_dataframe(hass, data.df, data.counter_mode)
+            stats = await _process_counter_dataframe(
+                hass,
+                data.df,
+                data.counter_mode,
+                allow_future_timestamps=data.allow_future_timestamps,
+            )
         except HomeAssistantError as err:
             errors.extend(_validation_errors_from_exception(err))
     else:
         _LOGGER.info("Measurement-only mode detected, processing directly")
         try:
-            stats = await hass.async_add_executor_job(lambda: handle_dataframe_no_delta(data.df))
+            stats = await hass.async_add_executor_job(lambda: handle_dataframe_no_delta(data.df, allow_future_timestamps=data.allow_future_timestamps))
         except HomeAssistantError as err:
             errors.extend(_validation_errors_from_exception(err))
     return stats, errors
@@ -483,6 +545,7 @@ async def _handle_import_from_file(hass: HomeAssistant, call: ServiceCall) -> di
     counter_mode = validate_counter_mode(call.data.get(ATTR_COUNTER_MODE, "strict"))
     ignore_unknown_entities = validate_ignore_unknown_entities(call.data.get(ATTR_IGNORE_UNKNOWN_ENTITIES, False))
     aggregate_to_hours = validate_boolean_option(call.data.get(ATTR_AGGREGATE_TO_HOURS, False), ATTR_AGGREGATE_TO_HOURS)
+    allow_future_timestamps = validate_boolean_option(call.data.get(ATTR_ALLOW_FUTURE_TIMESTAMPS, False), ATTR_ALLOW_FUTURE_TIMESTAMPS)
 
     # Extract HA timezone once
     ha_timezone = hass.config.time_zone
@@ -501,6 +564,7 @@ async def _handle_import_from_file(hass: HomeAssistant, call: ServiceCall) -> di
             counter_mode=counter_mode,
             ignore_unknown_entities=ignore_unknown_entities,
             aggregation_warnings=aggregation_warnings,
+            allow_future_timestamps=allow_future_timestamps,
         ),
     )
 
@@ -519,6 +583,7 @@ async def _handle_import_from_json(hass: HomeAssistant, call: ServiceCall) -> di
     counter_mode = validate_counter_mode(call.data.get(ATTR_COUNTER_MODE, "strict"))
     ignore_unknown_entities = validate_ignore_unknown_entities(call.data.get(ATTR_IGNORE_UNKNOWN_ENTITIES, False))
     aggregate_to_hours = validate_boolean_option(call.data.get(ATTR_AGGREGATE_TO_HOURS, False), ATTR_AGGREGATE_TO_HOURS)
+    allow_future_timestamps = validate_boolean_option(call.data.get(ATTR_ALLOW_FUTURE_TIMESTAMPS, False), ATTR_ALLOW_FUTURE_TIMESTAMPS)
 
     # Extract HA timezone once
     ha_timezone = hass.config.time_zone
@@ -537,6 +602,7 @@ async def _handle_import_from_json(hass: HomeAssistant, call: ServiceCall) -> di
             counter_mode=counter_mode,
             ignore_unknown_entities=ignore_unknown_entities,
             aggregation_warnings=aggregation_warnings,
+            allow_future_timestamps=allow_future_timestamps,
         ),
     )
 
