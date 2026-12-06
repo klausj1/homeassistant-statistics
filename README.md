@@ -69,7 +69,7 @@ Import your statistics from CSV, TSV, or JSON files to populate or update Home A
 
 ### Settings Description
 
-> `filename`, `delimiter`, `decimal`, and `datetime_format` are file-format settings for CSV/TSV imports. JSON input uses the structure described in [Import from JSON](#import-from-json). `timezone_identifier`, `counter_mode`, and `ignore_unknown_entities` can be used with either format.
+> `filename`, `delimiter`, `decimal`, and `datetime_format` are file-format settings for CSV/TSV imports. JSON input uses the structure described in [Import from JSON](#import-from-json). `timezone_identifier`, `counter_mode`, `ignore_unknown_entities`, and `aggregate_to_hours` can be used with either format.
 
 - **`filename` (required)**
   - Input file name (relative to Home Assistant config directory).
@@ -97,10 +97,17 @@ Import your statistics from CSV, TSV, or JSON files to populate or update Home A
   - This setting affects counter rows only; measurement rows are imported normally. Use `sum` or `delta` when importing an export that contains both counter representations.
 - **`ignore_unknown_entities` (optional, default: `false`)**
   - When `true`, skip recorder statistics whose entities do not exist on this Home Assistant instance. The skipped statistic IDs are included in the action response and written to a CSV report. This does not create missing entities.
+- **`aggregate_to_hours` (optional, default: `false`)**
+  - When `true`, rows with sub-hourly timestamps (for example 15- or 30-minute values from a utility or smart meter export) are combined into one row per statistic and hour before the import:
+    - `delta`: values within the hour are summed.
+    - `mean` / `min` / `max`: hourly average of `mean`, minimum of `min`, maximum of `max`.
+    - Statistics with `sum` / `state` values are cumulative readings and are **not** changed; their timestamps must still be full hours.
+  - Hours are formed in UTC, so the repeated hour when daylight saving time ends stays two separate hours.
+  - Hours with fewer values than the statistic's usual interval implies (for example 3 of 4 quarter-hours) are still imported and are listed in `aggregation_warnings` in the action response. Duplicate timestamps are rejected.
 
 > **Important:** Input files **must** contain a `unit` column with the unit of measurement for each statistic. For existing statistics, the unit in the input file must match the unit already stored in Home Assistant's database, otherwise the import will fail with an error.
 >
-> **Note:** Timestamps must be full hours (minutes must be `:00`). Timestamps are interpreted in the specified timezone.
+> **Note:** Timestamps must be full hours (minutes must be `:00`), unless `aggregate_to_hours` is enabled. Timestamps are interpreted in the specified timezone.
 >
 > **Performance note**: Importing large datasets may take time as the operation is synchronous. The action completes when all data is saved into the database.
 
@@ -132,6 +139,27 @@ data:
   decimal: "."
   datetime_format: "%Y-%m-%d %H:%M"
   timezone_identifier: "Europe/Vienna"
+```
+
+##### Import 15-minute meter data as hourly values
+
+```yaml
+action: import_statistics.import_from_file
+data:
+  filename: smart_meter_15min.csv
+  delimiter: ";"
+  decimal: ","
+  aggregate_to_hours: true
+```
+
+With a file like this, the four quarter-hour `delta` values of each hour are summed into one hourly value:
+
+```csv
+statistic_id;start;unit;delta
+sensor.grid_import;01.01.2026 00:00;kWh;0,12
+sensor.grid_import;01.01.2026 00:15;kWh;0,10
+sensor.grid_import;01.01.2026 00:30;kWh;0,09
+sensor.grid_import;01.01.2026 00:45;kWh;0,11
 ```
 
 ##### Import from JSON
@@ -221,7 +249,7 @@ Only these columns are accepted (unknown columns cause an error):
 
 ### Service Responses
 
-Import actions return the number of hourly statistic records submitted successfully, along with counts of statistics by import status: `entities_with_new_data`, `entities_with_existing_data` and `entities_without_any_data`. If `ignore_unknown_entities: true` is enabled, the response also includes the skipped row count and the IDs of skipped entities.
+Import actions return the number of hourly statistic records submitted successfully, along with counts of statistics by import status: `entities_with_new_data`, `entities_with_existing_data` and `entities_without_any_data`. If `ignore_unknown_entities: true` is enabled, the response also includes the skipped row count and the IDs of skipped entities. If `aggregate_to_hours: true` is enabled, the response also includes `aggregation_warnings`, a list of hours that had missing values (empty when every hour was complete).
 
 Import response:
 

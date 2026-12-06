@@ -25,6 +25,12 @@ import_from_file:
       selector:
         boolean:
 
+    aggregate_to_hours:
+      required: false
+      default: false
+      selector:
+        boolean:
+
     define_import_format:
       collapsed: false
       fields:
@@ -88,6 +94,12 @@ import_from_json:
 
     ignore_unknown_entities:
       required: true
+      selector:
+        boolean:
+
+    aggregate_to_hours:
+      required: false
+      default: false
       selector:
         boolean:
 

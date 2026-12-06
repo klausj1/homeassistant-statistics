@@ -23,6 +23,10 @@
                     "description": "Skip entities that do not exist in Home Assistant. Skipped statistic IDs are included in the service response.",
                     "name": "ignore_unknown_entities"
                 },
+                "aggregate_to_hours": {
+                    "description": "Combine sub-hourly rows (e.g. 15- or 30-minute values) into one row per hour before importing: 'delta' values are summed, 'mean'/'min'/'max' become the hourly average, minimum and maximum. Statistics with 'sum'/'state' values are not changed. Hours with missing values are listed in the service response.",
+                    "name": "aggregate_to_hours"
+                },
                 "timezone_identifier": {
                     "description": "Timezone identifier (check {pytz_url}). If not specified, uses Home Assistant's configured timezone",
                     "name": "timezone_identifier"
@@ -45,6 +49,10 @@
                 "ignore_unknown_entities": {
                     "description": "Skip entities that do not exist in Home Assistant. Skipped statistic IDs are included in the service response.",
                     "name": "ignore_unknown_entities"
+                },
+                "aggregate_to_hours": {
+                    "description": "Combine sub-hourly rows (e.g. 15- or 30-minute values) into one row per hour before importing: 'delta' values are summed, 'mean'/'min'/'max' become the hourly average, minimum and maximum. Statistics with 'sum'/'state' values are not changed. Hours with missing values are listed in the service response.",
+                    "name": "aggregate_to_hours"
                 }
             }
         },

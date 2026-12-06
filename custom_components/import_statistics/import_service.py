@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.recorder import get_instance
 
-from custom_components.import_statistics.const import ATTR_COUNTER_MODE, ATTR_FILENAME, ATTR_IGNORE_UNKNOWN_ENTITIES
+from custom_components.import_statistics.const import ATTR_AGGREGATE_TO_HOURS, ATTR_COUNTER_MODE, ATTR_FILENAME, ATTR_IGNORE_UNKNOWN_ENTITIES
 from custom_components.import_statistics.delta_database_access import (
     _get_newest_db_statistic,
     _get_reference_at_or_after_timestamp,
@@ -28,6 +28,7 @@ from custom_components.import_statistics.helpers import (
     handle_errors,
     is_not_in_future,
 )
+from custom_components.import_statistics.import_service_aggregate_helper import aggregate_to_full_hours
 from custom_components.import_statistics.import_service_delta_helper import handle_dataframe_delta
 from custom_components.import_statistics.import_service_helper import (
     CounterDataType,
@@ -41,6 +42,7 @@ from custom_components.import_statistics.import_service_helper import (
     prepare_json_data_to_import,
     resolve_counter_mode,
     split_dataframe_by_type,
+    validate_boolean_option,
     validate_counter_mode,
     validate_ignore_unknown_entities,
 )
@@ -242,6 +244,18 @@ class PreparedImportData:
     classification: ImportDataClassification
     counter_mode: str = "strict"
     ignore_unknown_entities: bool = False
+    aggregation_warnings: list[str] | None = None
+
+
+async def _aggregate_if_requested(hass: HomeAssistant, df: pd.DataFrame, *, aggregate_to_hours: bool) -> tuple[pd.DataFrame, list[str] | None]:
+    """Aggregate sub-hourly rows into full hours when the aggregate_to_hours option is set."""
+    if not aggregate_to_hours:
+        return df, None
+    _LOGGER.info("Aggregating sub-hourly rows into full hours")
+    df, warnings = await hass.async_add_executor_job(aggregate_to_full_hours, df)
+    for warning in warnings:
+        _LOGGER.warning(warning)
+    return df, warnings
 
 
 def _prepare_counter_dataframe(df: pd.DataFrame, counter_type: CounterDataType) -> pd.DataFrame:
@@ -445,7 +459,10 @@ async def _process_import(hass: HomeAssistant, data: PreparedImportData) -> dict
     handle_errors(errors)
     stats, processing_errors = await _build_import_statistics(hass, data)
     handle_errors(processing_errors)
-    return await import_stats(hass, stats, ignore_unknown_entities=data.ignore_unknown_entities, validate_entities=False)
+    response = await import_stats(hass, stats, ignore_unknown_entities=data.ignore_unknown_entities, validate_entities=False)
+    if data.aggregation_warnings is not None:
+        response["aggregation_warnings"] = data.aggregation_warnings
+    return response
 
 
 async def handle_import_from_file_impl(hass: HomeAssistant, call: ServiceCall) -> dict:
@@ -465,12 +482,14 @@ async def _handle_import_from_file(hass: HomeAssistant, call: ServiceCall) -> di
 
     counter_mode = validate_counter_mode(call.data.get(ATTR_COUNTER_MODE, "strict"))
     ignore_unknown_entities = validate_ignore_unknown_entities(call.data.get(ATTR_IGNORE_UNKNOWN_ENTITIES, False))
+    aggregate_to_hours = validate_boolean_option(call.data.get(ATTR_AGGREGATE_TO_HOURS, False), ATTR_AGGREGATE_TO_HOURS)
 
     # Extract HA timezone once
     ha_timezone = hass.config.time_zone
 
     _LOGGER.info("Preparing data for import ...")
     df, timezone_id, datetime_format, classification = await hass.async_add_executor_job(lambda: prepare_data_to_import(file_path, call, ha_timezone))
+    df, aggregation_warnings = await _aggregate_if_requested(hass, df, aggregate_to_hours=aggregate_to_hours)
 
     return await _process_import(
         hass,
@@ -481,6 +500,7 @@ async def _handle_import_from_file(hass: HomeAssistant, call: ServiceCall) -> di
             classification=classification,
             counter_mode=counter_mode,
             ignore_unknown_entities=ignore_unknown_entities,
+            aggregation_warnings=aggregation_warnings,
         ),
     )
 
@@ -498,12 +518,14 @@ async def _handle_import_from_json(hass: HomeAssistant, call: ServiceCall) -> di
     _LOGGER.info("Service handle_import_from_json called")
     counter_mode = validate_counter_mode(call.data.get(ATTR_COUNTER_MODE, "strict"))
     ignore_unknown_entities = validate_ignore_unknown_entities(call.data.get(ATTR_IGNORE_UNKNOWN_ENTITIES, False))
+    aggregate_to_hours = validate_boolean_option(call.data.get(ATTR_AGGREGATE_TO_HOURS, False), ATTR_AGGREGATE_TO_HOURS)
 
     # Extract HA timezone once
     ha_timezone = hass.config.time_zone
 
     _LOGGER.info("Preparing data for import")
     df, timezone_id, datetime_format, classification = await hass.async_add_executor_job(lambda: prepare_json_data_to_import(call, ha_timezone))
+    df, aggregation_warnings = await _aggregate_if_requested(hass, df, aggregate_to_hours=aggregate_to_hours)
 
     return await _process_import(
         hass,
@@ -514,6 +536,7 @@ async def _handle_import_from_json(hass: HomeAssistant, call: ServiceCall) -> di
             classification=classification,
             counter_mode=counter_mode,
             ignore_unknown_entities=ignore_unknown_entities,
+            aggregation_warnings=aggregation_warnings,
         ),
     )
 
