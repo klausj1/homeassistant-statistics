@@ -102,8 +102,10 @@ Import your statistics from CSV, TSV, or JSON files to populate or update Home A
     - `delta`: values within the hour are summed.
     - `mean` / `min` / `max`: hourly average of `mean`, minimum of `min`, maximum of `max`.
     - Statistics with `sum` / `state` values are cumulative readings and are **not** changed; their timestamps must still be full hours.
-  - Hours are formed in UTC, so the repeated hour when daylight saving time ends stays two separate hours.
+  - Timestamps are interpreted in the specified timezone, as for any import. Each value is added to the full hour it falls in, so 10:00, 10:15, 10:30 and 10:45 become 10:00.
+  - On the night daylight saving time ends, the repeated local hour (for example 02:00–03:00 twice) stays two separate hours instead of being merged.
   - Hours with fewer values than the statistic's usual interval implies (for example 3 of 4 quarter-hours) are still imported and are listed in `aggregation_warnings` in the action response. Duplicate timestamps are rejected.
+  - Example files: [15-minute counter deltas](./assets/delta_15min.tsv), [30-minute measurements (min/max/mean)](./assets/min_max_mean_30min.tsv).
 
 > **Important:** Input files **must** contain a `unit` column with the unit of measurement for each statistic. For existing statistics, the unit in the input file must match the unit already stored in Home Assistant's database, otherwise the import will fail with an error.
 >
@@ -209,6 +211,8 @@ Example files:
 - [Measurements (min/max/mean)](./assets/min_max_mean.tsv)
 - [Counters (sum/state)](./assets/state_sum.tsv)
 - [Counters (delta)](./assets/delta.tsv)
+- [Counters (delta), 15-minute values for `aggregate_to_hours`](./assets/delta_15min.tsv)
+- [Measurements (min/max/mean), 30-minute values for `aggregate_to_hours`](./assets/min_max_mean_30min.tsv)
 
 #### Required Columns
 

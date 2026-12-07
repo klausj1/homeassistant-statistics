@@ -1,0 +1,13 @@
+statistic_id	start	unit	delta
+sensor.grid_energy_import	01.01.2026 00:00	kWh	0.12
+sensor.grid_energy_import	01.01.2026 00:15	kWh	0.10
+sensor.grid_energy_import	01.01.2026 00:30	kWh	0.09
+sensor.grid_energy_import	01.01.2026 00:45	kWh	0.11
+sensor.grid_energy_import	01.01.2026 01:00	kWh	0.08
+sensor.grid_energy_import	01.01.2026 01:15	kWh	0.07
+sensor.grid_energy_import	01.01.2026 01:30	kWh	0.09
+sensor.grid_energy_import	01.01.2026 01:45	kWh	0.08
+sensor.grid_energy_import	01.01.2026 02:00	kWh	0.25
+sensor.grid_energy_import	01.01.2026 02:15	kWh	0.31
+sensor.grid_energy_import	01.01.2026 02:30	kWh	0.28
+sensor.grid_energy_import	01.01.2026 02:45	kWh	0.22
