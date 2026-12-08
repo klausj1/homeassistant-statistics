@@ -75,6 +75,23 @@ def test_collect_dataframe_validation_errors_returns_all_independent_errors() ->
     assert any("Inconsistent units for 'sensor.energy'" in error for error in errors)
 
 
+def test_collect_dataframe_validation_errors_can_defer_full_hour_check() -> None:
+    """Aggregation may defer only the full-hour requirement, not other timestamp checks."""
+    df = pd.DataFrame(
+        {
+            "statistic_id": ["sensor.energy"],
+            "unit": ["kWh"],
+            "start": [pd.Timestamp("2020-01-01 00:30", tz="UTC")],
+            "sum": ["invalid"],
+        }
+    )
+
+    errors = collect_dataframe_validation_errors(df, ["sum"], allow_subhour_timestamps=True)
+
+    assert not any("full hour" in error for error in errors)
+    assert any("Invalid float value in column 'sum' at row 2" in error for error in errors)
+
+
 def test_collect_dataframe_validation_errors_handles_empty_and_all_invalid_timestamps() -> None:
     """Return no errors for an empty frame and a clear error when no timestamp is usable."""
     assert collect_dataframe_validation_errors(pd.DataFrame(), ["sum"]) == []

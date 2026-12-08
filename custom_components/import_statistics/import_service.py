@@ -250,6 +250,7 @@ class PreparedImportData:
     classification: ImportDataClassification
     counter_mode: str = "strict"
     ignore_unknown_entities: bool = False
+    aggregate_to_hours: bool = False
     aggregation_warnings: list[str] | None = None
     allow_future_timestamps: bool = False
 
@@ -376,7 +377,7 @@ async def _validate_dataframe_entities(hass: HomeAssistant, df: pd.DataFrame, *,
     return errors
 
 
-def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa: PLR0912
+def _validate_local_import_data(data: PreparedImportData, *, allow_subhour_timestamps: bool = False) -> list[str]:  # noqa: PLR0912
     """Collect all row-level validation errors before processing or database writes."""
     df = data.df
     errors = list(df.attrs.get("validation_errors", []))
@@ -397,12 +398,16 @@ def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa:
                 ["min", "max", "mean"],
                 include_units=False,
                 allow_future_timestamps=data.allow_future_timestamps,
+                allow_subhour_timestamps=allow_subhour_timestamps,
             )
         )
 
     if not counter_df.empty:
         for statistic_id in counter_df["statistic_id"].unique():
             statistic_df = counter_df[counter_df["statistic_id"] == statistic_id]
+            cumulative_columns = [column for column in ("sum", "state") if column in statistic_df.columns]
+            has_cumulative_data = bool(cumulative_columns and statistic_df[cumulative_columns].notna().any(axis=None))
+            allow_counter_subhour_timestamps = allow_subhour_timestamps and not has_cumulative_data
             try:
                 selected_mode = resolve_counter_mode(statistic_df, data.counter_mode)
             except HomeAssistantError as err:
@@ -418,6 +423,7 @@ def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa:
                         value_columns,
                         include_units=False,
                         allow_future_timestamps=data.allow_future_timestamps,
+                        allow_subhour_timestamps=allow_counter_subhour_timestamps,
                     )
                 )
             elif selected_mode == CounterDataType.DELTA:
@@ -428,6 +434,7 @@ def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa:
                         ["delta"],
                         include_units=False,
                         allow_future_timestamps=data.allow_future_timestamps,
+                        allow_subhour_timestamps=allow_counter_subhour_timestamps,
                     )
                 )
             else:
@@ -441,6 +448,7 @@ def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa:
                                 sum_columns,
                                 include_units=False,
                                 allow_future_timestamps=data.allow_future_timestamps,
+                                allow_subhour_timestamps=allow_counter_subhour_timestamps,
                             )
                         )
                 if "delta" in statistic_df.columns:
@@ -451,6 +459,7 @@ def _validate_local_import_data(data: PreparedImportData) -> list[str]:  # noqa:
                             ["delta"],
                             include_units=False,
                             allow_future_timestamps=data.allow_future_timestamps,
+                            allow_subhour_timestamps=allow_counter_subhour_timestamps,
                         )
                     )
     return errors
@@ -516,9 +525,11 @@ async def _process_import(hass: HomeAssistant, data: PreparedImportData) -> dict
         data: Prepared import data containing DataFrame and settings
 
     """
-    errors = _validate_local_import_data(data)
+    errors = _validate_local_import_data(data, allow_subhour_timestamps=data.aggregate_to_hours)
     errors.extend(await _validate_dataframe_entities(hass, data.df, ignore_unknown_entities=data.ignore_unknown_entities))
     handle_errors(errors)
+    if data.aggregate_to_hours:
+        data.df, data.aggregation_warnings = await _aggregate_if_requested(hass, data.df, aggregate_to_hours=True)
     stats, processing_errors = await _build_import_statistics(hass, data)
     handle_errors(processing_errors)
     response = await import_stats(hass, stats, ignore_unknown_entities=data.ignore_unknown_entities, validate_entities=False)
@@ -552,7 +563,6 @@ async def _handle_import_from_file(hass: HomeAssistant, call: ServiceCall) -> di
 
     _LOGGER.info("Preparing data for import ...")
     df, timezone_id, datetime_format, classification = await hass.async_add_executor_job(lambda: prepare_data_to_import(file_path, call, ha_timezone))
-    df, aggregation_warnings = await _aggregate_if_requested(hass, df, aggregate_to_hours=aggregate_to_hours)
 
     return await _process_import(
         hass,
@@ -563,7 +573,7 @@ async def _handle_import_from_file(hass: HomeAssistant, call: ServiceCall) -> di
             classification=classification,
             counter_mode=counter_mode,
             ignore_unknown_entities=ignore_unknown_entities,
-            aggregation_warnings=aggregation_warnings,
+            aggregate_to_hours=aggregate_to_hours,
             allow_future_timestamps=allow_future_timestamps,
         ),
     )
@@ -590,7 +600,6 @@ async def _handle_import_from_json(hass: HomeAssistant, call: ServiceCall) -> di
 
     _LOGGER.info("Preparing data for import")
     df, timezone_id, datetime_format, classification = await hass.async_add_executor_job(lambda: prepare_json_data_to_import(call, ha_timezone))
-    df, aggregation_warnings = await _aggregate_if_requested(hass, df, aggregate_to_hours=aggregate_to_hours)
 
     return await _process_import(
         hass,
@@ -601,7 +610,7 @@ async def _handle_import_from_json(hass: HomeAssistant, call: ServiceCall) -> di
             classification=classification,
             counter_mode=counter_mode,
             ignore_unknown_entities=ignore_unknown_entities,
-            aggregation_warnings=aggregation_warnings,
+            aggregate_to_hours=aggregate_to_hours,
             allow_future_timestamps=allow_future_timestamps,
         ),
     )

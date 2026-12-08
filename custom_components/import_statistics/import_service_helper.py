@@ -569,6 +569,7 @@ def collect_dataframe_validation_errors(
     *,
     include_units: bool = True,
     allow_future_timestamps: bool = False,
+    allow_subhour_timestamps: bool = False,
 ) -> list[str]:
     """Validate timestamps, numeric values, and unit consistency without stopping at the first issue."""
     errors = []
@@ -581,7 +582,8 @@ def collect_dataframe_validation_errors(
         else:
             errors.extend(collect_too_recent_timestamp_errors(df))
 
-    errors.extend(_collect_validation_errors(lambda: helpers.validate_timestamps_vectorized(df)))
+    if not allow_subhour_timestamps:
+        errors.extend(_collect_validation_errors(lambda: helpers.validate_timestamps_vectorized(df)))
 
     float_errors = _collect_validation_errors(lambda: helpers.validate_floats_vectorized(df, value_columns))
     errors.extend(float_errors)
