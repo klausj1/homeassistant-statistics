@@ -212,6 +212,8 @@ Example files:
 - [Measurements (min/max/mean)](./assets/min_max_mean.tsv)
 - [Counters (sum/state)](./assets/state_sum.tsv)
 - [Counters (delta)](./assets/delta.tsv)
+- [Counters (delta), 15-minute values for `aggregate_to_hours`](./assets/delta_15min.tsv)
+- [Measurements (min/max/mean), 30-minute values for `aggregate_to_hours`](./assets/min_max_mean_30min.tsv)
 
 #### Required Columns
 
