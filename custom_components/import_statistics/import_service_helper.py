@@ -563,19 +563,27 @@ def split_dataframe_by_type(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
     return sensor_df, counter_df
 
 
-def collect_dataframe_validation_errors(df: pd.DataFrame, value_columns: list[str], *, include_units: bool = True) -> list[str]:
+def collect_dataframe_validation_errors(
+    df: pd.DataFrame,
+    value_columns: list[str],
+    *,
+    include_units: bool = True,
+    allow_future_timestamps: bool = False,
+    allow_subhour_timestamps: bool = False,
+) -> list[str]:
     """Validate timestamps, numeric values, and unit consistency without stopping at the first issue."""
     errors = []
     if df.empty:
         return errors
 
-    newest_dt = df["start"].max()
-    if pd.isna(newest_dt):
-        errors.append("No valid timestamps found in import data")
-    else:
-        errors.extend(_collect_validation_errors(lambda: helpers.is_not_in_future(newest_dt)))
+    if not allow_future_timestamps:
+        if df["start"].isna().all():
+            errors.append("No valid timestamps found in import data")
+        else:
+            errors.extend(collect_too_recent_timestamp_errors(df))
 
-    errors.extend(_collect_validation_errors(lambda: helpers.validate_timestamps_vectorized(df)))
+    if not allow_subhour_timestamps:
+        errors.extend(_collect_validation_errors(lambda: helpers.validate_timestamps_vectorized(df)))
 
     float_errors = _collect_validation_errors(lambda: helpers.validate_floats_vectorized(df, value_columns))
     errors.extend(float_errors)
@@ -608,7 +616,24 @@ def _collect_validation_errors(validate: Callable[[], None]) -> list[str]:
     return []
 
 
-def _validate_dataframe_for_import(df: pd.DataFrame) -> None:
+def collect_too_recent_timestamp_errors(df: pd.DataFrame) -> list[str]:
+    """Return a row-specific error for every timestamp that is too recent."""
+    errors = []
+    max_allowed = helpers.get_latest_allowed_statistic_timestamp()
+    timestamp_mask = pd.to_datetime(df["start"], utc=True) > max_allowed
+    source_rows = df.index.to_numpy(dtype=int) + 2
+    for (row_number, timestamp), is_too_recent in zip(zip(source_rows, df["start"], strict=True), timestamp_mask, strict=True):
+        if is_too_recent:
+            max_allowed_local = max_allowed.astimezone(timestamp.tzinfo)
+            errors.append(
+                f"Timestamp {timestamp} is too recent. "
+                f"The newest allowed timestamp is {max_allowed_local} (current time minus 65 minutes, truncated to full hour). "
+                f"at row {row_number}"
+            )
+    return errors
+
+
+def _validate_dataframe_for_import(df: pd.DataFrame, *, allow_future_timestamps: bool = False) -> None:
     """Collect and raise independent row and unit validation errors."""
     if "mean" in df.columns:
         value_columns = ["min", "max", "mean"]
@@ -618,18 +643,17 @@ def _validate_dataframe_for_import(df: pd.DataFrame) -> None:
             value_columns.append("state")
     else:
         helpers.handle_error("Implementation error: neither mean nor sum columns found")
-    helpers.handle_errors(collect_dataframe_validation_errors(df, value_columns))
+    helpers.handle_errors(collect_dataframe_validation_errors(df, value_columns, allow_future_timestamps=allow_future_timestamps))
 
 
-def handle_dataframe_no_delta(df: pd.DataFrame) -> dict:
+def handle_dataframe_no_delta(df: pd.DataFrame, *, allow_future_timestamps: bool = False) -> dict:
     """
     Process non-delta statistics from DataFrame.
 
     Args:
     ----
         df: DataFrame with statistic_id, start, and value columns
-        timezone_identifier: IANA timezone string
-        datetime_format: Format string for parsing timestamps
+        allow_future_timestamps: Skip the recent-timestamp check when explicitly enabled
 
     Returns:
     -------
@@ -646,7 +670,7 @@ def handle_dataframe_no_delta(df: pd.DataFrame) -> dict:
     # With datetime objects, simply get max (no parsing needed!)
     has_mean = "mean" in columns
     has_sum = "sum" in columns
-    _validate_dataframe_for_import(df)
+    _validate_dataframe_for_import(df, allow_future_timestamps=allow_future_timestamps)
 
     # Pre-allocate stats dictionary with metadata for all unique statistic_ids
     stats = {}

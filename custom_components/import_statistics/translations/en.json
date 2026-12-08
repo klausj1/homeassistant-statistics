@@ -27,6 +27,10 @@
                     "description": "Combine sub-hourly rows (e.g. 15- or 30-minute values) into one row per hour before importing: 'delta' values are summed, 'mean'/'min'/'max' become the hourly average, minimum and maximum. Statistics with 'sum'/'state' values are not changed. Hours with missing values are listed in the service response.",
                     "name": "aggregate_to_hours"
                 },
+                "allow_future_timestamps": {
+                    "description": "Allow recent or future statistic timestamps. This may lead to issues with the Home Assistant database, see README for details.",
+                    "name": "allow_future_timestamps"
+                },
                 "timezone_identifier": {
                     "description": "Timezone identifier (check {pytz_url}). If not specified, uses Home Assistant's configured timezone",
                     "name": "timezone_identifier"
@@ -53,6 +57,10 @@
                 "aggregate_to_hours": {
                     "description": "Combine sub-hourly rows (e.g. 15- or 30-minute values) into one row per hour before importing: 'delta' values are summed, 'mean'/'min'/'max' become the hourly average, minimum and maximum. Statistics with 'sum'/'state' values are not changed. Hours with missing values are listed in the service response.",
                     "name": "aggregate_to_hours"
+                },
+                "allow_future_timestamps": {
+                    "description": "Allow recent or future statistic timestamps. This may lead to issues with the Home Assistant database, see README for details.",
+                    "name": "allow_future_timestamps"
                 }
             }
         },

@@ -4,6 +4,7 @@ import datetime as dt
 
 import pandas as pd
 import pytest
+from freezegun import freeze_time
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.import_statistics.helpers import AggregatedValidationError
@@ -20,6 +21,8 @@ from custom_components.import_statistics.import_service_helper import (
     _parse_import_timestamps,
     _validate_dataframe_for_import,
     collect_dataframe_validation_errors,
+    collect_too_recent_timestamp_errors,
+    handle_dataframe_no_delta,
 )
 
 
@@ -72,6 +75,23 @@ def test_collect_dataframe_validation_errors_returns_all_independent_errors() ->
     assert any("Inconsistent units for 'sensor.energy'" in error for error in errors)
 
 
+def test_collect_dataframe_validation_errors_can_defer_full_hour_check() -> None:
+    """Aggregation may defer only the full-hour requirement, not other timestamp checks."""
+    df = pd.DataFrame(
+        {
+            "statistic_id": ["sensor.energy"],
+            "unit": ["kWh"],
+            "start": [pd.Timestamp("2020-01-01 00:30", tz="UTC")],
+            "sum": ["invalid"],
+        }
+    )
+
+    errors = collect_dataframe_validation_errors(df, ["sum"], allow_subhour_timestamps=True)
+
+    assert not any("full hour" in error for error in errors)
+    assert any("Invalid float value in column 'sum' at row 2" in error for error in errors)
+
+
 def test_collect_dataframe_validation_errors_handles_empty_and_all_invalid_timestamps() -> None:
     """Return no errors for an empty frame and a clear error when no timestamp is usable."""
     assert collect_dataframe_validation_errors(pd.DataFrame(), ["sum"]) == []
@@ -87,6 +107,90 @@ def test_collect_dataframe_validation_errors_handles_empty_and_all_invalid_times
     errors = collect_dataframe_validation_errors(df, ["sum"])
 
     assert "No valid timestamps found in import data" in errors
+
+
+@freeze_time("2024-03-17 14:30:00")
+def test_collect_dataframe_validation_errors_can_allow_future_timestamps() -> None:
+    """Keep the age check by default and bypass it only when explicitly requested."""
+    df = pd.DataFrame(
+        {
+            "statistic_id": ["custom:energy"],
+            "unit": ["kWh"],
+            "start": [pd.Timestamp("2024-03-18 00:00", tz="UTC")],
+            "sum": [1],
+            "state": [1],
+        }
+    )
+
+    errors = collect_dataframe_validation_errors(df, ["sum", "state"])
+    assert any("Timestamp" in error and "too recent" in error for error in errors)
+    assert collect_dataframe_validation_errors(df, ["sum", "state"], allow_future_timestamps=True) == []
+
+
+@freeze_time("2024-03-17 14:30:00")
+def test_collect_dataframe_validation_errors_reports_each_too_recent_timestamp() -> None:
+    """Identify every recent timestamp by source row, not just the newest one."""
+    df = pd.DataFrame(
+        {
+            "statistic_id": ["custom:energy", "custom:energy"],
+            "unit": ["kWh", "kWh"],
+            "start": [
+                pd.Timestamp("2024-03-17 14:00", tz="UTC"),
+                pd.Timestamp("2024-03-18 00:00", tz="UTC"),
+            ],
+            "sum": [1, 2],
+            "state": [1, 2],
+        }
+    )
+
+    errors = collect_dataframe_validation_errors(df, ["sum", "state"])
+
+    assert len(errors) == 2
+    assert all("too recent" in error for error in errors)
+    assert "at row 2" in errors[0]
+    assert "at row 3" in errors[1]
+
+
+@freeze_time("2024-03-17 14:30:00")
+def test_collect_too_recent_timestamp_errors_skips_old_and_invalid_rows() -> None:
+    """Report each too-recent timestamp using its original file row number."""
+    df = pd.DataFrame(
+        {
+            "start": pd.to_datetime(
+                [
+                    "2024-03-17 14:00",
+                    "2024-03-17 12:00",
+                    "2024-03-18 00:00",
+                    None,
+                ],
+                utc=True,
+            ),
+        },
+        index=[0, 1, 4, 5],
+    )
+
+    errors = collect_too_recent_timestamp_errors(df)
+
+    assert len(errors) == 2
+    assert "at row 2" in errors[0]
+    assert "at row 6" in errors[1]
+
+
+def test_handle_dataframe_no_delta_can_allow_future_timestamps() -> None:
+    """Apply the opt-in consistently in the non-delta dataframe processor."""
+    df = pd.DataFrame(
+        {
+            "statistic_id": ["custom:energy"],
+            "unit": ["kWh"],
+            "start": [pd.Timestamp("2099-01-01 00:00", tz="UTC")],
+            "sum": [1],
+            "state": [1],
+        }
+    )
+
+    stats = handle_dataframe_no_delta(df, allow_future_timestamps=True)
+
+    assert stats["custom:energy"][1][0]["start"] == pd.Timestamp("2099-01-01 00:00", tz="UTC")
 
 
 def test_collect_validation_errors_returns_aggregated_and_single_errors() -> None:

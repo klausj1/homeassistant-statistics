@@ -136,6 +136,76 @@ class TestAggregateToHoursImport:
             assert response["aggregation_warnings"] == []
 
     @pytest.mark.asyncio
+    async def test_invalid_subhour_measurement_reports_original_row(self) -> None:
+        """Validate sub-hourly values before aggregation changes their source row numbers."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hass = _setup_hass(tmpdir, "°C")
+            await async_setup(hass, {})
+            import_handler = get_service_handler(hass, "import_from_file")
+            (Path(tmpdir) / "temp.tsv").write_text(
+                "statistic_id\tstart\tunit\tmean\tmin\tmax\n"
+                "sensor.temperature\t01.01.2022 00:00\t°C\t19.0\t18.0\t20.0\n"
+                "sensor.temperature\t01.01.2022 00:30\t°C\t25.0\t30.0\t40.0\n"
+            )
+
+            with patch("custom_components.import_statistics.import_service.get_instance", return_value=create_mock_recorder_instance()):
+                error = await call_service_expect_error(
+                    import_handler,
+                    _file_call(hass, "temp.tsv", **{ATTR_AGGREGATE_TO_HOURS: True}),
+                )
+
+            assert "Invalid values at row 3" in str(error)
+
+    @pytest.mark.asyncio
+    async def test_aggregate_import_logs_all_original_row_validation_errors(self) -> None:
+        """A single aggregate import reports every source-row validation error."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hass = _setup_hass(tmpdir, "°C")
+            await async_setup(hass, {})
+            import_handler = get_service_handler(hass, "import_from_file")
+            (Path(tmpdir) / "temp.tsv").write_text(
+                "statistic_id\tstart\tunit\tmin\tmax\tmean\n"
+                "sensor:living_room_temperature\t01.01.2026 00:00\t°C\t20.1\t20.6\t21.0\n"
+                "sensor:living_room_temperature\t01.01.2026 00:30\t°C\t19.8\t20.3\t20.0\n"
+                "sensor:living_room_temperature\t01.01.2026 01:00\t°C\t18.6\t20.0\t19.0\n"
+                "sensor:living_room_temperature\t01.01.2026 01:30\t°C\t19.5\t19.9\t20.0\n"
+                "sensor:living_room_temperature\t01.01.2026 02:00\t°C\t19.0\t22.0\t20.0\n"
+                "sensor:living_room_temperature\t01.01.2026 02:30\t°C\t19.3\t33.0\t30.0\n"
+            )
+
+            with patch("custom_components.import_statistics.import_service.get_instance", return_value=create_mock_recorder_instance()):
+                error = await call_service_expect_error(
+                    import_handler,
+                    _file_call(hass, "temp.tsv", **{ATTR_AGGREGATE_TO_HOURS: True}),
+                )
+
+            assert "Invalid values at row 2" in str(error)
+            assert "import_errors.log" in str(error)
+            error_lines = (Path(tmpdir) / "import_errors.log").read_text().splitlines()
+            assert len(error_lines) == 2
+            assert error_lines[0].startswith("2: Invalid values at row 2")
+            assert error_lines[1].startswith("5: Invalid values at row 5")
+
+    @pytest.mark.asyncio
+    async def test_subhour_cumulative_counter_is_still_rejected(self) -> None:
+        """Cumulative rows are not aggregated and must still satisfy the full-hour rule."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hass = _setup_hass(tmpdir, "kWh")
+            await async_setup(hass, {})
+            import_handler = get_service_handler(hass, "import_from_file")
+            (Path(tmpdir) / "counter.tsv").write_text(
+                "statistic_id\tstart\tunit\tsum\tstate\ncounter.energy\t01.01.2022 00:00\tkWh\t10.0\t10.0\ncounter.energy\t01.01.2022 00:30\tkWh\t11.0\t11.0\n"
+            )
+
+            with patch("custom_components.import_statistics.import_service.get_instance", return_value=create_mock_recorder_instance()):
+                error = await call_service_expect_error(
+                    import_handler,
+                    _file_call(hass, "counter.tsv", **{ATTR_AGGREGATE_TO_HOURS: True}),
+                )
+
+            assert "Invalid timestamp at row 3" in str(error)
+
+    @pytest.mark.asyncio
     async def test_json_import_supports_option(self) -> None:
         """The option works the same way for import_from_json."""
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [5.5.0] - Sub-hourly aggregation and future timestamp opt-in
+
+### Added
+
+- **Sub-hourly import aggregation**: The new `aggregate_to_hours` option combines 15- or 30-minute input rows into full-hour statistic records.
+  - Counter `delta` values are summed within each hour.
+  - Measurement `mean`, `min`, and `max` values are aggregated into hourly mean, minimum, and maximum values.
+  - Cumulative `sum` and `state` rows remain timestamped at full hours.
+  - Incomplete hours are imported and reported in `aggregation_warnings`.
+  - Duplicate timestamps are rejected.
+- **Future timestamp opt-in**: The new `allow_future_timestamps` option can bypass the recent/future timestamp restriction for file and JSON imports. It defaults to `false` and is intended only when explicitly needed. Attention: Importing future timestamp may lead to issues with the Home Assistant database, see e.g. [#154](https://github.com/klausj1/homeassistant-statistics/issues/154), [https://github.com/home-assistant/core/issues/178569](https://github.com/home-assistant/core/issues/178569).
+
 ## [5.4.0] - Import usability and sparse counter handling
 
 ### Added

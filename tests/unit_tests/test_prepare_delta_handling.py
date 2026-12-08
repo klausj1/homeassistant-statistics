@@ -6,11 +6,55 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
+from freezegun import freeze_time
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.import_statistics.const import DATETIME_DEFAULT_FORMAT
 from custom_components.import_statistics.helpers import DeltaReferenceType
 from custom_components.import_statistics.import_service import prepare_delta_handling
+
+
+@pytest.mark.asyncio
+@freeze_time("2024-03-17 14:30:00")
+async def test_prepare_delta_handling_reports_each_too_recent_timestamp() -> None:
+    """Collect row-specific errors for all recent timestamps before reference queries."""
+    df = pd.DataFrame(
+        [
+            ["sensor.energy", "17.03.2024 14:00", 1],
+            ["sensor.energy", "18.03.2024 00:00", 2],
+        ],
+        columns=["statistic_id", "start", "delta"],
+    )
+    df["start"] = pd.to_datetime(df["start"], format=DATETIME_DEFAULT_FORMAT).dt.tz_localize(ZoneInfo("UTC"))
+
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await prepare_delta_handling(MagicMock(), df)
+
+    assert "at row 2" in str(exc_info.value)
+    assert "at row 3" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_prepare_delta_handling_can_allow_future_timestamps() -> None:
+    """Continue to delta-reference processing when future timestamps are explicitly allowed."""
+    df = pd.DataFrame(
+        [["sensor.energy", "01.01.2099 00:00", 1]],
+        columns=["statistic_id", "start", "delta"],
+    )
+    df["start"] = pd.to_datetime(df["start"], format=DATETIME_DEFAULT_FORMAT).dt.tz_localize(ZoneInfo("UTC"))
+    reference = {
+        "reference": {"start": dt.datetime(2098, 12, 31, tzinfo=dt.UTC), "sum": 1, "state": 1},
+        "ref_type": DeltaReferenceType.OLDER_REFERENCE,
+    }
+
+    with patch(
+        "custom_components.import_statistics.import_service._process_delta_references_for_statistic",
+        return_value=(reference, None),
+    ) as mock_process:
+        result = await prepare_delta_handling(MagicMock(), df, allow_future_timestamps=True)
+
+    assert result == {"sensor.energy": reference}
+    mock_process.assert_called_once()
 
 
 class TestPrepareDeltaHandlingSingleStatistic:
