@@ -241,3 +241,22 @@ def test_unparsed_timestamps_are_kept_and_attrs_preserved() -> None:
     assert len(result) == 2
     assert result["start"].isna().sum() == 1
     assert result.attrs["validation_errors"] == ["Invalid timestamp format at row 4"]
+
+
+def test_half_hour_offset_timezone_uses_local_full_hours() -> None:
+    """In a timezone with a 30-minute offset, rows are combined into local full hours."""
+    kolkata = zoneinfo.ZoneInfo("Asia/Kolkata")
+    df = pd.DataFrame(
+        {
+            "statistic_id": ["sensor:energy"] * 4,
+            "start": _starts(["2026-01-10 10:00", "2026-01-10 10:15", "2026-01-10 10:30", "2026-01-10 10:45"], kolkata),
+            "unit": ["kWh"] * 4,
+            "delta": [1.0, 1.0, 1.0, 1.0],
+        }
+    )
+
+    result, warnings = aggregate_to_full_hours(df)
+
+    assert warnings == []
+    assert [ts.isoformat() for ts in result["start"]] == ["2026-01-10T10:00:00+05:30"]
+    assert result["delta"].tolist() == [4.0]

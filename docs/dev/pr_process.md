@@ -99,11 +99,11 @@ git push -u origin your-feature-name
 ### Maintainer Actions
 
 1. Review the PR for code quality and functionality
-2. Pull the branch locally for testing (change pr-294 to the correct PR-ID):
+2. Pull the branch locally for testing:
 
    ```bash
-   git fetch origin pull/294/head:pr-294
-   git switch pr-294
+   git checkout -b reviewer-branch-name upstream/main
+   git pull https://github.com/yourusername/homeassistant-statistics.git your-feature-name
    ```
 
 3. Run tests and manual verification

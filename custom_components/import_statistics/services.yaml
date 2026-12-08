@@ -25,9 +25,13 @@ import_from_file:
       selector:
         boolean:
 
+    allow_future_timestamps:
+      required: true
+      selector:
+        boolean:
+
     aggregate_to_hours:
-      required: false
-      default: false
+      required: true
       selector:
         boolean:
 
@@ -97,9 +101,13 @@ import_from_json:
       selector:
         boolean:
 
+    allow_future_timestamps:
+      required: true
+      selector:
+        boolean:
+
     aggregate_to_hours:
-      required: false
-      default: false
+      required: true
       selector:
         boolean:
 

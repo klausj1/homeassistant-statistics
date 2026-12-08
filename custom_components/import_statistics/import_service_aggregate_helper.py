@@ -20,8 +20,8 @@ def aggregate_to_full_hours(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     readings that cannot be combined this way; their rows are left unchanged, so the
     normal validation still reports any timestamp that is not a full hour.
 
-    The hour is determined in UTC, so the two repeated hours of a DST fall-back night
-    stay separate.
+    Each row goes to the full local hour it falls in (in the timezone of ``start``). The two
+    repeated hours of a DST fall-back night stay separate.
 
     Args:
     ----
@@ -67,7 +67,11 @@ def aggregate_to_full_hours(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
 
     start: pd.Series = to_aggregate["start"]  # type: ignore[assignment]
     timezone = start.dt.tz
-    work = to_aggregate.assign(_hour=start.dt.tz_convert("UTC").dt.floor("h"))
+    # Remove the minutes and seconds of the local time. Subtracting a duration works on the
+    # absolute time, so the two repeated hours of a DST fall-back night stay separate, and
+    # time zones with a 30- or 45-minute offset still get full local hours.
+    offset_into_hour = pd.to_timedelta(start.dt.minute * 60 + start.dt.second, unit="s") + pd.to_timedelta(start.dt.microsecond, unit="us")
+    work = to_aggregate.assign(_hour=(start - offset_into_hour).dt.tz_convert("UTC"))
     grouped = work.groupby(["statistic_id", "_hour"], sort=False)
 
     aggregations: dict[str, str] = {column: _AGGREGATIONS[column] for column in value_columns}

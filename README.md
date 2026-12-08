@@ -102,8 +102,10 @@ Import your statistics from CSV, TSV, or JSON files to populate or update Home A
     - `delta`: values within the hour are summed.
     - `mean` / `min` / `max`: hourly average of `mean`, minimum of `min`, maximum of `max`.
     - Statistics with `sum` / `state` values are cumulative readings and are **not** changed; their timestamps must still be full hours.
-  - Hours are formed in UTC, so the repeated hour when daylight saving time ends stays two separate hours.
+  - Timestamps are interpreted in the specified timezone, as for any import. Each value is added to the full hour it falls in, so 10:00, 10:15, 10:30 and 10:45 become 10:00.
+  - On the night daylight saving time ends, the repeated local hour (for example 02:00–03:00 twice) stays two separate hours instead of being merged.
   - Hours with fewer values than the statistic's usual interval implies (for example 3 of 4 quarter-hours) are still imported and are listed in `aggregation_warnings` in the action response. Duplicate timestamps are rejected.
+  - Example files: [15-minute counter deltas](./assets/delta_15min.tsv), [30-minute measurements (min/max/mean)](./assets/min_max_mean_30min.tsv).
 - **`allow_future_timestamps` (optional, default: `false`)**
   - When `false`, the newest timestamp must be at least 65 minutes old (rounded down to the hour) to avoid Home Assistant recorder database issues.
   - Set to `true` to bypass this check for either file or JSON imports. This may lead to issues with the Home Assistant database, see e.g. [#154](https://github.com/klausj1/homeassistant-statistics/issues/154), [https://github.com/home-assistant/core/issues/178569](https://github.com/home-assistant/core/issues/178569)
