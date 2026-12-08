@@ -1,0 +1,7 @@
+statistic_id	start	unit	min	max	mean
+sensor.living_room_temperature	01.01.2026 00:00	°C	20.1	20.6	20.4
+sensor.living_room_temperature	01.01.2026 00:30	°C	19.8	20.3	20.0
+sensor.living_room_temperature	01.01.2026 01:00	°C	19.6	20.0	19.8
+sensor.living_room_temperature	01.01.2026 01:30	°C	19.5	19.9	19.7
+sensor.living_room_temperature	01.01.2026 02:00	°C	19.4	19.8	19.6
+sensor.living_room_temperature	01.01.2026 02:30	°C	19.3	19.7	19.5

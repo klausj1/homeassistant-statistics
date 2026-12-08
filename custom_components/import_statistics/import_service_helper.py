@@ -70,19 +70,24 @@ def validate_counter_mode(counter_mode: str | None) -> str:
     return normalized
 
 
-def validate_ignore_unknown_entities(ignore_unknown_entities: object) -> bool:
-    """Normalize and validate the ignore_unknown_entities service parameter."""
-    if isinstance(ignore_unknown_entities, bool):
-        return ignore_unknown_entities
-    if isinstance(ignore_unknown_entities, int) and ignore_unknown_entities in {0, 1}:
-        return bool(ignore_unknown_entities)
-    if isinstance(ignore_unknown_entities, str):
-        normalized = ignore_unknown_entities.strip().lower()
+def validate_boolean_option(value: object, name: str) -> bool:
+    """Normalize and validate a boolean service parameter."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in {0, 1}:
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
         if normalized in {"true", "yes", "on", "1"}:
             return True
         if normalized in {"false", "no", "off", "0"}:
             return False
-    return helpers.handle_error(f"ignore_unknown_entities must be a boolean, got {ignore_unknown_entities!r}")
+    return helpers.handle_error(f"{name} must be a boolean, got {value!r}")
+
+
+def validate_ignore_unknown_entities(ignore_unknown_entities: object) -> bool:
+    """Normalize and validate the ignore_unknown_entities service parameter."""
+    return validate_boolean_option(ignore_unknown_entities, "ignore_unknown_entities")
 
 
 def resolve_counter_mode(df: pd.DataFrame, counter_mode: str | None = "strict") -> CounterDataType:
