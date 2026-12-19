@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [5.5.1] - Fix JSON import
+
+### Fixed
+
+- The JSON import did not work because some options like `ignore_unknown_entities` have been configured as mandatory, which cannot be provided to Home Assistant if the action uses JSON format under `data`.
+
 ## [5.5.0] - Sub-hourly aggregation and future timestamp opt-in
 
 ### Added
