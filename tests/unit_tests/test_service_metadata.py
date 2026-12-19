@@ -4,7 +4,6 @@ from pathlib import Path
 
 import yaml
 
-
 SERVICE_METADATA = Path(__file__).parents[2] / "custom_components" / "import_statistics" / "services.yaml"
 
 
