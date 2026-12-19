@@ -97,17 +97,20 @@ import_from_json:
             - "delta"
 
     ignore_unknown_entities:
-      required: true
+      required: false
+      default: false
       selector:
         boolean:
 
     allow_future_timestamps:
-      required: true
+      required: false
+      default: false
       selector:
         boolean:
 
     aggregate_to_hours:
-      required: true
+      required: false
+      default: false
       selector:
         boolean:
 
