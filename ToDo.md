@@ -1,15 +1,12 @@
 # ToDos
 
-## Now
-
-Release new version
-
 ## Bugs
 
 Unit can be empty: Remove get_unit_from_row. Later on its checked anyhow if the unit matches
 
 ## Unsorted backlog
 
+- Ignore empty lines or lines with delimiters only
 - Create a performance test for import and export, which measures the total performance, and writes the INFO traces and the duration to somewhere (run pytest -s to see the output)
 - Support webserver, so that its not necessary to upload import file and download export file
 - Align the keys in the json with yaml (breaking change, or make it compatible)
