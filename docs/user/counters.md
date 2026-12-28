@@ -23,6 +23,8 @@ Counter statistics (like energy meters) are more complex than measurement statis
 
 > `last_reset` is not explained. As long as the `sum` attribute increases monotonically, the integration should handle this fine.
 
+CSV and TSV exports calculate `delta` from the original `sum` values before rounding. Small changes can appear in the `delta` column even when the displayed sums are the same.
+
 ### How Home Assistant Records Counter Statistics
 
 Home Assistant provides support to process statistics through the following simplified workflow:

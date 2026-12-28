@@ -7,17 +7,80 @@ This is critical because certain datetime formats (e.g., "%d.%m.%Y %H:%M") would
 produce incorrect ordering if sorted as strings.
 """
 
+import csv
 import datetime as dt
+from pathlib import Path
+
+import pytest
 
 from custom_components.import_statistics.export_service_helper import (
     get_delta_from_stats,
     prepare_export_data,
     prepare_export_json,
+    write_export_file,
 )
 
 
 class TestExportTimestampSorting:
     """Test that export correctly sorts by chronological order, not alphabetical."""
+
+    @pytest.mark.parametrize("delimiter", ["\t", ";", ",", "|"])
+    @pytest.mark.parametrize("decimal_separator", [".", ","])
+    @pytest.mark.parametrize("counter_fields", ["sum", "delta", "both"])
+    def test_export_delta_uses_raw_sums(self, tmp_path: Path, delimiter: str, decimal_separator: str, counter_fields: str) -> None:
+        """Check disk output and JSON for small deltas, mixed types and missing sums."""
+        first = dt.datetime(2023, 12, 31, 23, tzinfo=dt.UTC).timestamp()
+        second, third, fourth = (first + 3600 * hour for hour in (1, 2, 3))
+        statistics = {
+            "sensor.other_counter": [
+                {"start": fourth, "sum": 1.0, "state": 9.0},
+                {"start": third, "sum": 1.5, "state": 9.5},
+                {"start": first, "sum": 0.0, "state": 8.0},
+                {"start": second, "sum": None, "state": None},
+            ],
+            "sensor.temperature": [{"start": second, "min": 19.25, "max": 21.75, "mean": 20.5}],
+            "sensor.large_counter": [
+                {"start": third, "sum": 1000000000.75},
+                {"start": first, "sum": 1000000000},
+                {"start": second, "sum": 1000000000.25},
+            ],
+        }
+        date_format = "%d.%m.%Y %H:%M"
+        columns, rows = prepare_export_data(statistics, "UTC", date_format, decimal_separator=decimal_separator, counter_fields=counter_fields)
+        path = tmp_path / ("export.tsv" if delimiter == "\t" else "export.csv")
+        write_export_file(str(path), columns, rows, delimiter)
+        with path.open(encoding="utf-8-sig", newline="") as file:
+            written = list(csv.reader(file, delimiter=delimiter))
+
+        expected = {
+            "statistic_id": ["sensor.large_counter"] * 3 + ["sensor.other_counter"] * 4 + ["sensor.temperature"],
+            "unit": [""] * 8,
+            "start": [
+                "31.12.2023 23:00",
+                "01.01.2024 00:00",
+                "01.01.2024 01:00",
+                "31.12.2023 23:00",
+                "01.01.2024 00:00",
+                "01.01.2024 01:00",
+                "01.01.2024 02:00",
+                "01.01.2024 00:00",
+            ],
+            "min": [""] * 7 + ["19.25"],
+            "max": [""] * 7 + ["21.75"],
+            "mean": [""] * 7 + ["20.5"],
+        }
+        if counter_fields in {"sum", "both"}:
+            expected["sum"] = ["1000000000", "1000000000", "1000000001", "0", "", "1.5", "1", ""]
+            expected["state"] = ["", "", "", "8", "", "9.5", "9", ""]
+        if counter_fields in {"delta", "both"}:
+            expected["delta"] = ["0", "0.25", "0.5", "0", "", "1.5", "-0.5", ""]
+        for column in expected.keys() - {"start", "statistic_id", "unit"}:
+            expected[column] = [value.replace(".", decimal_separator) for value in expected[column]]
+        assert written == [list(expected), *map(list, zip(*expected.values(), strict=True))]
+
+        json_values = [value for entity in prepare_export_json(statistics, "UTC", date_format) for value in entity["values"]]
+        assert [value.get("delta") for value in json_values] == [0, 0.25, 0.5, 0, None, 1.5, -0.5, None]
+        assert [value.get("sum") for value in json_values[:3]] == [1000000000, 1000000000.25, 1000000000.75]
 
     def test_prepare_export_data_chronological_order_with_dd_mm_yyyy_format(self) -> None:
         """
