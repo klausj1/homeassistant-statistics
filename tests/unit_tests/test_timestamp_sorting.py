@@ -134,6 +134,13 @@ class TestExportTimestampSorting:
         assert values[2]["datetime"] == "15.01.2024 10:00"
         assert values[2]["mean"] == 100.0
 
+    def test_export_delta_before_rounding(self) -> None:
+        """A small increment survives even when both displayed sums are equal."""
+        stats = {"sensor.energy": [{"start": 0, "sum": 1_000_000_000.0}, {"start": 3600, "sum": 1_000_000_000.25}]}
+        columns, (first, second) = prepare_export_data(stats, "UTC", "%d.%m.%Y %H:%M", decimal_separator=".")
+        assert first[columns.index("sum")] == second[columns.index("sum")]
+        assert second[columns.index("delta")] == "0.25"
+
     def test_get_delta_from_stats_chronological_order(self) -> None:
         """
         Test that delta calculation uses chronological order, not alphabetical.
@@ -148,19 +155,19 @@ class TestExportTimestampSorting:
                 "statistic_id": "sensor.counter",
                 "_sort_timestamp": dt.datetime(2024, 1, 15, 10, 0, 0).timestamp(),
                 "start": "15.01.2024 10:00",
-                "sum": "300",
+                "sum": 300.0,
             },
             {
                 "statistic_id": "sensor.counter",
                 "_sort_timestamp": dt.datetime(2024, 1, 5, 10, 0, 0).timestamp(),
                 "start": "05.01.2024 10:00",
-                "sum": "100",
+                "sum": 100.0,
             },
             {
                 "statistic_id": "sensor.counter",
                 "_sort_timestamp": dt.datetime(2024, 1, 10, 10, 0, 0).timestamp(),
                 "start": "10.01.2024 10:00",
-                "sum": "200",
+                "sum": 200.0,
             },
         ]
 
@@ -190,13 +197,13 @@ class TestExportTimestampSorting:
                 "statistic_id": "sensor.counter",
                 "_sort_timestamp": dt.datetime(2024, 1, 15, 10, 0, 0).timestamp(),
                 "start": "15.01.2024 10:00",
-                "sum": "300",
+                "sum": 300.0,
             },
             {
                 "statistic_id": "sensor.counter",
                 "_sort_timestamp": dt.datetime(2024, 1, 5, 10, 0, 0).timestamp(),
                 "start": "05.01.2024 10:00",
-                "sum": "100",
+                "sum": 100.0,
             },
         ]
 
@@ -204,11 +211,11 @@ class TestExportTimestampSorting:
 
         # With correct chronological sorting:
         assert result[0]["start"] == "05.01.2024 10:00"
-        assert result[0]["sum"] == "100"
+        assert result[0]["sum"] == 100.0
         assert result[0]["delta"] == "0"  # First record
 
         assert result[1]["start"] == "15.01.2024 10:00"
-        assert result[1]["sum"] == "300"
+        assert result[1]["sum"] == 300.0
         assert result[1]["delta"] == "200"  # 300 - 100 = 200
 
         # If we had used alphabetical sorting on "start" strings,
