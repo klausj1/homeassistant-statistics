@@ -166,11 +166,10 @@ def prepare_export_data(  # noqa: PLR0913, PLR0912
         rows = get_delta_from_stats(rows, decimal_comma=use_comma)
         has_deltas = True
 
-    # For delta-only exports, remove sum/state from output rows
-    if has_counters and not include_sum_state:
+    # Format displayed sums only after calculating deltas at full precision.
+    if has_counters and include_sum_state:
         for row_dict in rows:
-            row_dict.pop("sum", None)
-            row_dict.pop("state", None)
+            row_dict["sum"] = helpers.format_decimal(row_dict.get("sum"), use_comma=use_comma)
 
     # Validate if measurements and counters are mixed
     if has_measurements and has_counters:
@@ -346,7 +345,7 @@ def _process_statistic_record(
 
     # Add counter columns (empty for measurements)
     if "sum" in stat_record:
-        row_dict["sum"] = helpers.format_decimal(stat_record["sum"], use_comma=decimal_comma)
+        row_dict["sum"] = stat_record["sum"]
         if "sum" not in all_columns:
             all_columns.append("sum")
 
@@ -394,7 +393,7 @@ def get_delta_from_stats(rows: list[dict], *, decimal_comma: bool = False) -> li
     The first counter record of each statistic_id gets delta 0 (no previous value).
 
     Args:
-         rows: List of row dicts with statistic_id, _sort_timestamp (numeric), start (formatted string), sum, and/or state fields
+         rows: List of row dicts with statistic_id, _sort_timestamp (numeric), start (formatted string), numeric sum, and/or state fields
          decimal_comma: Use comma (True) or dot (False) as decimal separator for output
 
     Returns:
@@ -417,36 +416,13 @@ def get_delta_from_stats(rows: list[dict], *, decimal_comma: bool = False) -> li
 
         # Get previous sum for this statistic_id
         prev_sum = previous_sum_by_id.get(statistic_id)
+        sum_value = row_dict.get("sum")
+        delta = None
+        if sum_value is not None:
+            delta = 0.0 if prev_sum is None else sum_value - prev_sum
+            previous_sum_by_id[statistic_id] = sum_value
 
-        # Calculate delta if we have sum/state values and a previous value
-        if prev_sum is not None and "sum" in row_dict:
-            # sum is already a string (formatted), need to extract numeric value
-            sum_str = row_dict["sum"]
-            if sum_str:  # Only if sum is not empty
-                try:
-                    # Convert back to float for calculation
-                    decimal_sep = "," if decimal_comma else "."
-                    sum_value = float(sum_str.replace(decimal_sep, "."))
-                    delta_value = sum_value - prev_sum
-                    new_row["delta"] = helpers.format_decimal(delta_value, use_comma=decimal_comma)
-                except (ValueError, AttributeError):
-                    new_row["delta"] = ""
-            else:
-                new_row["delta"] = ""
-        elif row_dict.get("sum"):
-            # First record for this statistic_id: output 0 for counters so re-importing as delta works.
-            new_row["delta"] = helpers.format_decimal(0.0, use_comma=decimal_comma)
-        else:
-            new_row["delta"] = ""
-
-        # Update previous sum for next iteration
-        if row_dict.get("sum"):
-            try:
-                decimal_sep = "," if decimal_comma else "."
-                previous_sum_by_id[statistic_id] = float(row_dict["sum"].replace(decimal_sep, "."))
-            except (ValueError, AttributeError):
-                pass
-
+        new_row["delta"] = helpers.format_decimal(delta, use_comma=decimal_comma)
         result.append(new_row)
 
     return result
