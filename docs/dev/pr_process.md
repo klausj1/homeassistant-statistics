@@ -99,12 +99,14 @@ git push -u origin your-feature-name
 ### Maintainer Actions
 
 1. Review the PR for code quality and functionality
-2. Pull the branch locally for testing:
+2. Check out the PR locally for testing. GitHub exposes `refs/pull/<number>/head` in the target repository even when the PR comes from a fork, so you do not need to add the contributor's fork as a remote. Use the remote that points to the repository the PR targets (`upstream` in the contributor setup above, often `origin` in a maintainer clone):
 
    ```bash
-   git checkout -b reviewer-branch-name upstream/main
-   git pull https://github.com/yourusername/homeassistant-statistics.git your-feature-name
+   git fetch origin pull/305/head:refs/remotes/upstream/pr/305
+   git switch --create reviewer/pr-305 upstream/pr/305
    ```
+
+   Replace `305` with the PR number. If your target-repository remote is named `origin`, use `origin` instead of `upstream` in both commands. This checks out the PR head on a local review branch.
 
 3. Run tests and manual verification
 4. May push fixes directly (if "Allow edits from maintainers" is enabled)
